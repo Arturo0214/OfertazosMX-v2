@@ -12,9 +12,6 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
 
-  ANTHROPIC_API_KEY: z.string().min(1),
-  CLAUDE_MODEL: z.string().default('claude-sonnet-4-20250514'),
-
   TELEGRAM_BOT_TOKEN: z.string().min(1),
   TELEGRAM_ADMIN_CHAT_ID: z.string().min(1),
   TELEGRAM_CHANNEL_TECH: z.string().default('@ofertazos_tech'),

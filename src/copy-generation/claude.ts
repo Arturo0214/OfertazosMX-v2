@@ -1,93 +1,102 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { env } from '../config/env.js';
 import type { ChannelCopy, CopyGenerationInput } from './types.js';
-import { buildTikTokPrompt } from './prompts/tiktok.js';
-import { buildWhatsAppPrompt } from './prompts/whatsapp.js';
-import { buildTelegramPrompt } from './prompts/telegram.js';
-import { buildInstagramPrompt } from './prompts/instagram.js';
 import { createChildLogger } from '../shared/logger.js';
-import { withRetry } from '../shared/retry.js';
-import { CopyGenerationError } from '../shared/errors.js';
 
 const log = createChildLogger('copy-generation');
 
-let client: Anthropic | null = null;
+/**
+ * Template-based copy generation — no external API needed.
+ * Produces channel-specific marketing text from deal data.
+ */
 
-function getClient(): Anthropic {
-  if (!client) {
-    client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  }
-  return client;
+const CATEGORY_EMOJIS: Record<string, string> = {
+  tech: '💻',
+  tecnologia: '💻',
+  hogar: '🏠',
+  moda: '👗',
+  belleza: '💄',
+  deportes: '⚽',
+  juguetes: '🧸',
+  alimentos: '🍔',
+  salud: '💊',
+  general: '🔥',
+};
+
+function emoji(category: string): string {
+  return CATEGORY_EMOJIS[category.toLowerCase()] ?? '🔥';
 }
 
-const SYSTEM_PROMPT = `Eres un creador de contenido mexicano experto en ofertas y descuentos.
-Tu estilo es informal, energetico, y genuino. Hablas como un mexicano real, no como un robot.
-Conoces bien las tiendas de Mexico (Amazon MX, Walmart, Mercado Libre, Liverpool).
-Tu objetivo es crear copies que generen urgencia y confianza para que la gente compre las ofertas.
+function formatMoney(n: number): string {
+  return `$${n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
 
-IMPORTANTE: Responde SIEMPRE en formato JSON con esta estructura exacta:
-{
-  "tiktok": {
-    "script": "el script completo del video",
-    "hookLine": "los primeros 3 segundos del video"
-  },
-  "whatsapp": "el copy para WhatsApp",
-  "telegram": "el copy para Telegram con markdown",
-  "instagram": "el caption para Instagram"
-}`;
+function buildTelegram(input: CopyGenerationInput): string {
+  const e = emoji(input.category);
+  return [
+    `${e} *${input.productName}*`,
+    ``,
+    `🏷 ~${formatMoney(input.originalPrice)}~ ➜ *${formatMoney(input.dealPrice)}*`,
+    `📉 *-${input.discountPct}%* de descuento`,
+    `🏬 ${input.retailer}`,
+    ``,
+    `👉 [Ir a la oferta](${input.shortUrl})`,
+    ``,
+    `⚡ Precio puede cambiar sin aviso`,
+  ].join('\n');
+}
 
-export async function generateAllCopies(input: CopyGenerationInput): Promise<{ copy: ChannelCopy; tokensUsed: number }> {
-  return withRetry(
-    async () => {
-      const anthropic = getClient();
+function buildWhatsApp(input: CopyGenerationInput): string {
+  const e = emoji(input.category);
+  return [
+    `${e} *${input.productName}*`,
+    ``,
+    `💰 De ~${formatMoney(input.originalPrice)}~ a *${formatMoney(input.dealPrice)}*`,
+    `📉 *${input.discountPct}% de descuento*`,
+    `🏬 ${input.retailer}`,
+    ``,
+    `🔗 ${input.shortUrl}`,
+    ``,
+    `⚡ Aprovecha antes de que suba de precio`,
+  ].join('\n');
+}
 
-      const userPrompt = `Genera copies para TODOS los canales de esta oferta:
+function buildInstagram(input: CopyGenerationInput): string {
+  const e = emoji(input.category);
+  return [
+    `${e} ${input.productName}`,
+    ``,
+    `💰 De ${formatMoney(input.originalPrice)} a solo ${formatMoney(input.dealPrice)}`,
+    `📉 ${input.discountPct}% de descuento en ${input.retailer}`,
+    ``,
+    `🔗 Link en bio o en historias`,
+    ``,
+    `#OfertazosMX #Ofertas #Descuentos #${input.retailer.replace(/\s+/g, '')} #Mexico #Ahorro #Promociones`,
+  ].join('\n');
+}
 
-${buildTikTokPrompt(input)}
+function buildTikTok(input: CopyGenerationInput): { script: string; hookLine: string } {
+  const hookLine = `${formatMoney(input.dealPrice)} por ${input.productName} — ${input.discountPct}% OFF`;
+  const script = [
+    `Miren este ofertazo que encontre.`,
+    `${input.productName} en ${input.retailer}.`,
+    `Estaba en ${formatMoney(input.originalPrice)} y ahora esta en ${formatMoney(input.dealPrice)}.`,
+    `Eso es ${input.discountPct} por ciento de descuento.`,
+    `El link esta en mi bio. Corranle antes de que se acabe.`,
+  ].join(' ');
 
----
+  return { script, hookLine };
+}
 
-${buildWhatsAppPrompt(input)}
+export async function generateAllCopies(
+  input: CopyGenerationInput,
+): Promise<{ copy: ChannelCopy; tokensUsed: number }> {
+  const copy: ChannelCopy = {
+    tiktok: buildTikTok(input),
+    whatsapp: buildWhatsApp(input),
+    telegram: buildTelegram(input),
+    instagram: buildInstagram(input),
+  };
 
----
+  log.info('Copy generated via templates (no AI)');
 
-${buildTelegramPrompt(input)}
-
----
-
-${buildInstagramPrompt(input)}
-
-Responde SOLO con el JSON, sin texto adicional.`;
-
-      const response = await anthropic.messages.create({
-        model: env.CLAUDE_MODEL,
-        max_tokens: 1500,
-        temperature: 0.8,
-        system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: userPrompt }],
-      });
-
-      const textBlock = response.content.find((b) => b.type === 'text');
-      if (!textBlock || textBlock.type !== 'text') {
-        throw new CopyGenerationError('No text response from Claude');
-      }
-
-      // Parse JSON from response (handle markdown code blocks)
-      let jsonStr = textBlock.text.trim();
-      if (jsonStr.startsWith('```')) {
-        jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
-      }
-
-      const parsed = JSON.parse(jsonStr) as ChannelCopy;
-
-      const tokensUsed =
-        (response.usage?.input_tokens ?? 0) + (response.usage?.output_tokens ?? 0);
-
-      log.info({ tokensUsed }, 'Copy generated successfully');
-
-      return { copy: parsed, tokensUsed };
-    },
-    'generateCopies',
-    { maxRetries: 2, initialDelayMs: 2000 },
-  );
+  return { copy, tokensUsed: 0 };
 }
