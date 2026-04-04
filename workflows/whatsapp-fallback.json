@@ -1,0 +1,75 @@
+{
+  "name": "WhatsApp Fallback - Manual Relay",
+  "nodes": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440014",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [50, 100],
+      "parameters": {
+        "path": "webhook/whatsapp-fallback",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440015",
+      "name": "Format WhatsApp Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 100],
+      "parameters": {
+        "jsCode": "const deal = $json;\nconst productName = deal.productName || 'Producto';\nconst originalPrice = deal.originalPrice || 'N/A';\nconst currentPrice = deal.currentPrice || 'N/A';\nconst discount = deal.discount || 'N/A';\nconst copyText = deal.copyText || '';\n\nconst message = `*${productName}*\n\n💰 Precio original: $${originalPrice}\n✅ Precio actual: $${currentPrice}\n📉 Descuento: ${discount}%\n\n${copyText}\n\n📋 Copia y pega en WhatsApp Canal`;\n\nreturn [{ json: { message } }];"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440016",
+      "name": "Telegram Send WhatsApp Copy",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [450, 100],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "{{ $node[\"Format WhatsApp Message\"].output[0].json.message }}"
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Telegram Send WhatsApp Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Mexico_City",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

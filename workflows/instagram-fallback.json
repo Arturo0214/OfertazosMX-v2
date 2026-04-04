@@ -1,0 +1,76 @@
+{
+  "name": "Instagram Fallback - Manual Relay",
+  "nodes": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440017",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [50, 100],
+      "parameters": {
+        "path": "webhook/instagram-fallback",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440018",
+      "name": "Format Instagram Caption",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 100],
+      "parameters": {
+        "jsCode": "const deal = $json;\nconst productName = deal.productName || 'Producto';\nconst originalPrice = deal.originalPrice || 'N/A';\nconst currentPrice = deal.currentPrice || 'N/A';\nconst discount = deal.discount || 'N/A';\nconst hashtags = deal.hashtags || '#oferta #descuento #compras';\nconst imageUrl = deal.imageUrl || '';\n\nconst caption = `${productName}\\n\\n💰 De: $${originalPrice}\\n✨ Ahora: $${currentPrice}\\n🔥 ${discount}% OFF\\n\\n${hashtags}\\n\\n📸 Publica en Instagram con esta imagen y caption`;\n\nreturn [{ json: { caption, imageUrl } }];"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440019",
+      "name": "Telegram Send Instagram Post",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [450, 100],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "={{ $node[\"Format Instagram Caption\"].output[0].json.caption }}",
+        "photoUrl": "={{ $node[\"Format Instagram Caption\"].output[0].json.imageUrl }}"
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Instagram Caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Instagram Caption": {
+      "main": [
+        [
+          {
+            "node": "Telegram Send Instagram Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Mexico_City",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

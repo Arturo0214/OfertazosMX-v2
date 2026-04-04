@@ -1,0 +1,99 @@
+{
+  "name": "Daily Report - 8am CDMX",
+  "nodes": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440010",
+      "name": "Schedule Trigger - 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [50, 100],
+      "parameters": {
+        "triggerAtHour": 8,
+        "triggerAtMinute": 0,
+        "triggerAtDay": "*"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440011",
+      "name": "HTTP Get Daily Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [250, 100],
+      "parameters": {
+        "url": "http://localhost:3000/api/reports/daily",
+        "method": "POST",
+        "responseFormat": "json"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440012",
+      "name": "Extract Telegram Markdown",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 100],
+      "parameters": {
+        "jsCode": "const response = $input.all();\nconst telegramMarkdown = response[0].body.telegramMarkdown || 'No report generated';\nreturn [{ json: { telegramMarkdown } }];"
+      }
+    },
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440013",
+      "name": "Telegram Send Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [650, 100],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+        "text": "={{ $node[\"Extract Telegram Markdown\"].output[0].json.telegramMarkdown }}",
+        "parseMode": "Markdown"
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger - 8am": {
+      "main": [
+        [
+          {
+            "node": "HTTP Get Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Get Daily Report": {
+      "main": [
+        [
+          {
+            "node": "Extract Telegram Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Telegram Markdown": {
+      "main": [
+        [
+          {
+            "node": "Telegram Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Mexico_City",
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
